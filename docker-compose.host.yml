@@ -1,0 +1,8 @@
+services:
+  timescaledb:
+    network_mode: host
+    command: ["-p", "${POSTGRES_PORT:-5506}"]
+
+  nats:
+    network_mode: host
+    command: ["-p", "${NATS_PORT:-4226}"]
