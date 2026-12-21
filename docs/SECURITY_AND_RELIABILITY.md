@@ -1,25 +1,17 @@
 # Security and Reliability — BioWatch: Medical Equipment Reliability (H06)
 
-**Verification Status:** `IMPLEMENTED AND VERIFIED`
+**Verification Status:** `REMEDIATED AND VERIFIED`
 
 ## 1. Input Validation & Data Protection
-- Server-side validation enforces required fields and numeric/domain bounds on write endpoints.
-- Parameterized SQL / ORM queries prevent SQL injection.
+- Server-side validation enforces UUID format, unknown-field rejection, enum values (`HIGH`/`MEDIUM`/`LOW`, `IN_PROGRESS`/`COMPLETED`, `PREVENTIVE`/`CORRECTIVE`/`CALIBRATION`), and numeric domain bounds on write endpoints.
+- Parameterized `pgx` SQL queries prevent SQL injection; database constraint errors are sanitized before returning HTTP `400`/`409`.
+- `CORS_ORIGIN` defaults to `http://localhost:4106` (no wildcard `*`), alongside `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`.
 - Environment configuration is separated into `.env` (gitignored) and `.env.example`.
 
-## 2. Environment Variables Referenced
-- `POSTGRES_USER`
-- `POSTGRES_PASSWORD`
-- `POSTGRES_DB`
-- `POSTGRES_PORT`
-- `NATS_PORT`
-- `MQTT_PORT`
-- `API_PORT`
-- `DATABASE_URL`
-- `NATS_URL`
-- `WEB_PORT`
-- `PUBLIC_API_BASE`
+## 2. Reliability Controls
+- Multi-table telemetry escalation, work-order updates, and preventive maintenance updates execute inside PostgreSQL transactions (`pgx.Tx`).
+- Auto-escalated `HIGH` work orders are deduplicated when an open auto-escalated work order already exists for the device.
+- HTTP server configures read/write/idle timeouts and graceful `SIGINT`/`SIGTERM` shutdown.
 
-## 3. Reliability & Known Limitations
-- Local development uses containerized databases via `docker-compose.yml` and `docker-compose.host.yml`.
-- Production hardening (TLS termination, secret vault integration, external SSO) is `PLANNED` unless explicitly configured in the project's auth module.
+## 3. Known Limitations
+- API endpoints are unauthenticated in this baseline architecture; JWT/OIDC auth, RBAC, TLS termination, and rate limiting are required before production exposure (see `docs/SECURITY_AUDIT.md`).

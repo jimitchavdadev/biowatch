@@ -1,4 +1,5 @@
 # BioWatch Testing
 
-- **Go (`backend/internal/reliability/threshold_test.go`, `backend/cmd/api/main_test.go`)**: Verifies telemetry threshold evaluation, PM due-date logic, fleet availability percentage, and live TimescaleDB dashboard + telemetry alert/work-order integration.
-- **Vitest (`frontend/src/lib/reliability.spec.ts`)**: Verifies availability health-band classification and downtime formatting.
+- **Go (`cd backend && go test -count=1 -v ./...`)**: Verifies telemetry threshold evaluation, PM due-date logic, fleet availability percentage, live TimescaleDB endpoints, validation bounds, NATS alert delivery, and Prometheus `/metrics`.
+- **Vitest (`cd frontend && npm test`)**: Verifies availability health-band classification and downtime formatting.
+- **Playwright E2E (`cd frontend && npm run test:e2e`)**: Verifies end-to-end UI workflows, reload persistence, error states, and responsive layouts (`1440x900`, `768x1024`, `390x844`) against the live Go API + TimescaleDB + NATS stack.
