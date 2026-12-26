@@ -1,14 +1,14 @@
 # BioWatch Project Status
 
-- **Current Phase**: Phase 10 — Completed & Pushed
-- **Active Branch**: `dev` merged into `main`
+- **Current Phase**: Independently Audited & Remediated (`audit/remediation`)
 - **Last Updated**: 2026-12-20
 
-## Completed Functionality
+## Implemented & Verified Functionality
 - TimescaleDB hypertable (`device_telemetry`) + device registry, threshold alerts, work orders, and service history (`backend/migrations/001_biowatch_schema.sql`)
-- Go REST API (`backend/cmd/api/main.go`) with NATS alert publishing, Prometheus `/metrics`, automatic critical-alert work-order creation, and PM tracking
-- SvelteKit + Svelte 5 UI (`frontend/src/routes/+page.svelte`) with fleet availability KPIs, telemetry ingestion, PM service logging, work order completion, and alert feed
+- Modular Go REST API (`backend/cmd/api/`, `backend/internal/server/`) with transactional escalation, NATS alert publishing, Prometheus `/metrics`, strict input bounds validation, and alert acknowledgement
+- Modular SvelteKit + Svelte 5 UI (`frontend/src/routes/+page.svelte` + `frontend/src/lib/components/`) with KPIs, device registration & search, telemetry ingestion & stream table, alert ack, manual/auto work orders, PM/service history, and responsive mobile/tablet/desktop layouts
 
 ## Verified Tests
-- Go unit + live TimescaleDB integration tests (`go test -v ./...`): **3 passed, 0 failed**
+- Go unit + live TimescaleDB/NATS integration tests (`go test -count=1 -v ./...`): **4 passed, 0 failed**
 - Frontend Vitest unit suite (`npm test`) + SvelteKit build (`npm run build`): **2 passed, 0 failed**
+- Playwright headless Chromium E2E (`npm run test:e2e`): **1 passed, 0 failed**

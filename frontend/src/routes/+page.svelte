@@ -1,208 +1,167 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import {
+    acknowledgeAlert,
+    createDevice,
+    createWorkOrder,
+    fetchDashboard,
+    ingestTelemetry,
+    recordService,
+    updateWorkOrderStatus,
+  } from '$lib/api';
+  import DeviceRegistry from '$lib/components/DeviceRegistry.svelte';
+  import HistoryPanels from '$lib/components/HistoryPanels.svelte';
+  import TelemetryPanel from '$lib/components/TelemetryPanel.svelte';
+  import WorkOrdersAlerts from '$lib/components/WorkOrdersAlerts.svelte';
   import { availabilityBadge, formatDowntime } from '$lib/reliability';
-
-  const API_BASE = 'http://localhost:8106/api';
-
-  interface DashboardData {
-    summary: {
-      totalDevices: number;
-      onlineDevices: number;
-      availabilityPercent: number;
-      pmDueCount: number;
-      openWorkOrders: number;
-      totalDowntimeMins: number;
-    };
-    devices: Array<{
-      id: string;
-      serialNumber: string;
-      name: string;
-      category: string;
-      department: string;
-      criticality: string;
-      status: string;
-      pmDue: boolean;
-    }>;
-    alerts: Array<{ id: string; device_name: string; severity: string; message: string }>;
-    workOrders: Array<{ id: string; device_name: string; title: string; priority: string; assigned_to: string; status: string }>;
-    serviceHistory: Array<{ id: string; device_name: string; service_type: string; technician: string; notes: string; downtime_minutes: number }>;
-  }
+  import type { DashboardData } from '$lib/types';
 
   let data = $state<DashboardData | null>(null);
-  let statusMsg = $state('');
   let selectedDeviceId = $state('');
-  let tempC = $state(44.5);
-  let vibrationMmS = $state(3.8);
-  let powerWatts = $state(850);
-  let pressureKpa = $state(101.2);
-
-  let serviceType = $state('PREVENTIVE');
-  let technician = $state('Elena Kovacs, BMET');
-  let serviceNotes = $state('Calibrated sensors and replaced air filter');
-  let downtimeMinutes = $state(25);
+  let statusMsg = $state('');
+  let errorMsg = $state('');
+  let loading = $state(true);
+  let busy = $state(false);
 
   let badge = $derived(data ? availabilityBadge(data.summary.availabilityPercent) : 'HEALTHY');
 
-  async function loadDashboard() {
-    const res = await fetch(`${API_BASE}/dashboard`);
-    const json: DashboardData = await res.json();
-    data = json;
-    if (!selectedDeviceId && json.devices.length > 0) {
-      selectedDeviceId = json.devices[0].id;
+  async function refresh() {
+    errorMsg = '';
+    try {
+      const json = await fetchDashboard();
+      data = json;
+      if (!selectedDeviceId && json.devices.length > 0) {
+        selectedDeviceId = json.devices[0].id;
+      }
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Failed to load BioWatch dashboard';
+    } finally {
+      loading = false;
     }
   }
 
-  async function ingestTelemetry() {
-    const res = await fetch(`${API_BASE}/telemetry`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        deviceId: selectedDeviceId,
-        temperatureC: Number(tempC),
-        vibrationMmS: Number(vibrationMmS),
-        powerWatts: Number(powerWatts),
-        pressureKpa: Number(pressureKpa),
-      }),
-    });
-    const out = await res.json();
-    statusMsg = out.alertTriggered ? `Alert triggered (${out.severity})` : 'Telemetry ingested';
-    await loadDashboard();
-  }
-
-  async function updateWorkOrder(id: string, status: string) {
-    await fetch(`${API_BASE}/work-orders/${id}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-    statusMsg = `Work order marked ${status}`;
-    await loadDashboard();
-  }
-
-  async function logService() {
-    await fetch(`${API_BASE}/service-history`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        deviceId: selectedDeviceId,
-        serviceType,
-        technician,
-        notes: serviceNotes,
-        downtimeMinutes: Number(downtimeMinutes),
-      }),
-    });
-    statusMsg = 'Service record saved';
-    await loadDashboard();
+  async function runAction(msg: string | ((res: any) => string), fn: () => Promise<any>): Promise<boolean> {
+    busy = true;
+    errorMsg = '';
+    statusMsg = '';
+    try {
+      const res = await fn();
+      statusMsg = typeof msg === 'function' ? msg(res) : msg;
+      await refresh();
+      return true;
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : 'Operation failed';
+      return false;
+    } finally {
+      busy = false;
+    }
   }
 
   onMount(() => {
-    void loadDashboard();
+    void refresh();
   });
 </script>
 
-<div style="max-width:1200px;margin:0 auto;padding:24px;font-family:system-ui,sans-serif;color:#0f172a;">
-  <header style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+<main class="shell">
+  <header class="topbar">
     <div>
-      <h1 style="margin:0;font-size:24px;">BioWatch Medical Equipment Reliability</h1>
-      <p style="margin:4px 0 0;color:#475569;font-size:13px;">TimescaleDB Telemetry · Threshold Alerts · Preventive Maintenance · Work Orders</p>
+      <h1>BioWatch Medical Equipment Reliability</h1>
+      <p class="subtitle">TimescaleDB Telemetry · Threshold Alerts · Preventive Maintenance · Work Orders</p>
     </div>
     {#if statusMsg}
-      <span style="background:#ccfbf1;color:#115e59;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;">{statusMsg}</span>
+      <span class="toast" role="status">{statusMsg}</span>
     {/if}
   </header>
 
-  {#if data}
-    <section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px;">
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
-        <div style="font-size:11px;color:#64748b;">AVAILABILITY ({badge})</div>
-        <div style="font-size:22px;font-weight:700;color:#0f766e;">{data.summary.availabilityPercent}%</div>
-      </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
-        <div style="font-size:11px;color:#64748b;">ONLINE DEVICES</div>
-        <div style="font-size:22px;font-weight:700;">{data.summary.onlineDevices}/{data.summary.totalDevices}</div>
-      </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
-        <div style="font-size:11px;color:#64748b;">PM DUE</div>
-        <div style="font-size:22px;font-weight:700;color:#be123c;">{data.summary.pmDueCount}</div>
-      </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
-        <div style="font-size:11px;color:#64748b;">OPEN WORK ORDERS</div>
-        <div style="font-size:22px;font-weight:700;">{data.summary.openWorkOrders}</div>
-      </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px;">
-        <div style="font-size:11px;color:#64748b;">TOTAL DOWNTIME</div>
-        <div style="font-size:22px;font-weight:700;">{formatDowntime(data.summary.totalDowntimeMins)}</div>
-      </div>
+  {#if errorMsg}
+    <div class="error-banner" role="alert">{errorMsg}</div>
+  {/if}
+
+  {#if loading}
+    <p class="muted">Loading BioWatch telemetry and equipment registry...</p>
+  {:else if data}
+    <section class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">AVAILABILITY ({badge})</div><div class="kpi-val accent">{data.summary.availabilityPercent}%</div></div>
+      <div class="kpi"><div class="kpi-label">ONLINE DEVICES</div><div class="kpi-val">{data.summary.onlineDevices}/{data.summary.totalDevices}</div></div>
+      <div class="kpi"><div class="kpi-label">PM DUE</div><div class="kpi-val warn">{data.summary.pmDueCount}</div></div>
+      <div class="kpi"><div class="kpi-label">OPEN WORK ORDERS</div><div class="kpi-val">{data.summary.openWorkOrders}</div></div>
+      <div class="kpi"><div class="kpi-label">UNACK ALERTS</div><div class="kpi-val warn">{data.summary.unacknowledgedAlerts}</div></div>
+      <div class="kpi"><div class="kpi-label">TOTAL DOWNTIME</div><div class="kpi-val">{formatDowntime(data.summary.totalDowntimeMins)}</div></div>
     </section>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
-      <section style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
-        <h2 style="margin-top:0;font-size:16px;">Device Registry</h2>
-        {#each data.devices as d}
-          <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;">
-            <div>
-              <strong>{d.name}</strong> ({d.serialNumber})
-              <div style="font-size:11px;color:#64748b;">{d.department} · {d.category} · {d.pmDue ? 'PM DUE' : 'PM OK'}</div>
-            </div>
-            <span style="font-weight:700;color:{d.status === 'ONLINE' ? '#0f766e' : '#be123c'};">{d.status}</span>
-          </div>
-        {/each}
-      </section>
-
-      <section style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
-        <h2 style="margin-top:0;font-size:16px;">Telemetry Ingestion &amp; PM Logging</h2>
-        <select bind:value={selectedDeviceId} style="width:100%;padding:8px;margin-bottom:8px;">
-          {#each data.devices as d}
-            <option value={d.id}>{d.name}</option>
-          {/each}
-        </select>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-          <input type="number" step="0.1" bind:value={tempC} placeholder="Temp C" style="padding:8px;" />
-          <input type="number" step="0.1" bind:value={vibrationMmS} placeholder="Vibration mm/s" style="padding:8px;" />
-          <input type="number" bind:value={powerWatts} placeholder="Power W" style="padding:8px;" />
-          <input type="number" step="0.1" bind:value={pressureKpa} placeholder="Pressure kPa" style="padding:8px;" />
-        </div>
-        <button onclick={ingestTelemetry} style="background:#0f766e;color:#fff;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;width:100%;margin-bottom:12px;">Ingest Telemetry</button>
-
-        <div style="border-top:1px solid #e2e8f0;padding-top:10px;">
-          <div style="display:flex;gap:8px;margin-bottom:8px;">
-            <select bind:value={serviceType} style="padding:6px;flex:1;">
-              <option value="PREVENTIVE">PREVENTIVE</option>
-              <option value="CORRECTIVE">CORRECTIVE</option>
-              <option value="CALIBRATION">CALIBRATION</option>
-            </select>
-            <input type="number" bind:value={downtimeMinutes} placeholder="Downtime mins" style="padding:6px;width:110px;" />
-          </div>
-          <input bind:value={serviceNotes} placeholder="Service notes" style="width:100%;padding:6px;margin-bottom:8px;box-sizing:border-box;" />
-          <button onclick={logService} style="background:#fff;color:#0f766e;border:1px solid #0f766e;border-radius:8px;padding:6px 12px;cursor:pointer;width:100%;">Log Maintenance Service</button>
-        </div>
-      </section>
+    <div class="two-col">
+      <DeviceRegistry
+        devices={data.devices}
+        {busy}
+        onCreateDevice={(p) => runAction('Device registered', () => createDevice(p))}
+      />
+      <TelemetryPanel
+        devices={data.devices}
+        bind:selectedDeviceId
+        {busy}
+        onIngest={(p) => runAction((r) => (r.alertTriggered ? `Alert triggered (${r.severity})` : 'Telemetry ingested'), () => ingestTelemetry(p))}
+        onLogService={(p) => runAction('Service record saved', () => recordService(p))}
+      />
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-      <section style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
-        <h2 style="margin-top:0;font-size:16px;">Technician Work Orders ({data.workOrders.length})</h2>
-        {#each data.workOrders as w}
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;">
-            <div>
-              <strong>{w.device_name}</strong> — {w.title}
-              <div style="font-size:11px;color:#64748b;">{w.assigned_to} · {w.status}</div>
-            </div>
-            {#if w.status !== 'COMPLETED'}
-              <button onclick={() => updateWorkOrder(w.id, 'COMPLETED')} style="padding:4px 8px;border:1px solid #0f766e;color:#0f766e;background:#fff;border-radius:6px;cursor:pointer;">Complete</button>
-            {/if}
-          </div>
-        {/each}
-      </section>
+    <WorkOrdersAlerts
+      devices={data.devices}
+      workOrders={data.workOrders}
+      alerts={data.alerts}
+      {busy}
+      onCreateWorkOrder={(p) => runAction('Work order created', () => createWorkOrder(p))}
+      onUpdateWorkOrder={(id, st) => runAction(`Work order marked ${st}`, () => updateWorkOrderStatus(id, st))}
+      onAckAlert={(id) => runAction('Alert acknowledged', () => acknowledgeAlert(id))}
+    />
 
-      <section style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px;">
-        <h2 style="margin-top:0;font-size:16px;">Threshold Alerts ({data.alerts.length})</h2>
-        {#each data.alerts as a}
-          <div style="padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;">
-            <strong style="color:{a.severity === 'CRITICAL' ? '#be123c' : '#b45309'};">[{a.severity}]</strong> {a.device_name} — {a.message}
-          </div>
-        {/each}
-      </section>
-    </div>
+    <HistoryPanels telemetry={data.telemetry} serviceHistory={data.serviceHistory} />
   {/if}
-</div>
+</main>
+
+<style>
+  :global(*) { box-sizing: border-box; }
+  :global(body) { margin: 0; font-family: system-ui, -apple-system, sans-serif; color: #0f172a; background: #f8fafc; }
+  .shell { max-width: 1200px; margin: 0 auto; padding: 20px; }
+  .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 24px; }
+  :global(h2) { margin: 0 0 12px; font-size: 16px; }
+  .subtitle { margin: 4px 0 0; color: #475569; font-size: 13px; }
+  .toast { background: #ccfbf1; color: #115e59; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .error-banner { background: #ffe4e6; color: #9f1239; border: 1px solid #fecdd3; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; font-weight: 600; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi, :global(.card) { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; min-width: 0; }
+  .kpi-label { font-size: 11px; color: #475569; font-weight: 600; }
+  .kpi-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .accent { color: #0f766e; }
+  .warn { color: #be123c; }
+  :global(.two-col) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+  :global(.card-head) { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+  :global(.card-head h2) { margin: 0; }
+  :global(.grid-2) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  :global(.field-row) { margin-bottom: 10px; }
+  :global(label) { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
+  :global(.sr-only) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  :global(.input) { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: #fff; }
+  :global(.subform) { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
+  :global(.divider-top) { border-top: 1px solid #e2e8f0; padding-top: 12px; margin-top: 12px; }
+  :global(.btn-primary) { background: #0f766e; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; width: 100%; font-weight: 600; }
+  :global(.btn-outline) { background: #fff; color: #0f766e; border: 1px solid #0f766e; border-radius: 8px; padding: 6px 12px; cursor: pointer; font-weight: 600; }
+  :global(.full-w) { width: 100%; }
+  :global(.btn-sm) { padding: 4px 8px; border: 1px solid #0f766e; color: #0f766e; background: #fff; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  :global(.btn-group) { display: flex; gap: 6px; flex-shrink: 0; }
+  :global(.list-row) { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+  :global(.grow) { min-width: 0; overflow-wrap: anywhere; }
+  :global(.meta) { font-size: 11px; color: #475569; margin-top: 2px; }
+  :global(.muted) { color: #64748b; font-size: 13px; }
+  :global(.status-pill) { font-weight: 700; font-size: 12px; color: #be123c; flex-shrink: 0; }
+  :global(.status-pill[data-online="true"]) { color: #0f766e; }
+  :global(.sev) { color: #b45309; }
+  :global(.sev[data-crit="true"]) { color: #be123c; }
+  :global(.table-wrap) { overflow-x: auto; }
+  :global(table) { width: 100%; border-collapse: collapse; font-size: 12px; }
+  :global(th), :global(td) { text-align: left; padding: 6px 8px; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+  @media (max-width: 900px) {
+    :global(.two-col), :global(.grid-2) { grid-template-columns: 1fr; }
+    .shell { padding: 14px; }
+  }
+</style>

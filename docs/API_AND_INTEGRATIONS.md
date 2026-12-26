@@ -3,17 +3,21 @@
 **Verification Status:** `IMPLEMENTED AND VERIFIED`
 
 ## 1. API Architecture
-JSON-over-HTTP REST API serving the frontend application and automated test clients.
+JSON-over-HTTP REST API serving the SvelteKit frontend, Prometheus scraper (`/metrics`), and automated test clients, with NATS alert publishing (`biowatch.alerts`).
 
-## 2. Detected Endpoints
-- `HTTP /api/health`
-- `HTTP /api/dashboard`
-- `HTTP /api/devices`
-- `HTTP /api/telemetry`
-- `HTTP /api/work-orders`
-- `HTTP /api/work-orders/`
-- `HTTP /api/service-history`
+## 2. Implemented Endpoints
+- `GET /metrics` — Prometheus exposition endpoint (`biowatch_telemetry_ingested_total`, `biowatch_alerts_triggered_total`)
+- `GET /api/health` — TimescaleDB ping and NATS connectivity status
+- `GET /api/dashboard` — Fleet KPIs, devices, alerts, work orders, service history, and recent telemetry
+- `GET /api/devices` — List devices with PM due calculation
+- `POST /api/devices` — Register device (`409` on duplicate serial number)
+- `POST /api/telemetry` — Transactional TimescaleDB telemetry ingestion, threshold alerting, deduplicated critical work-order escalation, and NATS publish
+- `PATCH /api/alerts/{id}/ack` — Acknowledge an alert
+- `POST /api/work-orders` — Create a manual work order
+- `PATCH /api/work-orders/{id}/status` — Transition work order (`IN_PROGRESS`, `COMPLETED`) and restore `ONLINE` status when no open `HIGH` work orders remain
+- `POST /api/service-history` — Record preventive, corrective, or calibration maintenance and downtime
 
 ## 3. Validation & Error Responses
-- Malformed JSON or missing required parameters return `400 Bad Request` or `422 Unprocessable Entity`.
+- `Decode` enforces `DisallowUnknownFields()`, UUID format checks, enum validation, and physical numeric bounds (`400 Bad Request`).
+- Duplicate serial numbers return `409 Conflict`.
 - Missing resources return `404 Not Found`.
