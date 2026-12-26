@@ -310,3 +310,7 @@ All checks were executed against the live stack after remediation:
 1. Branch from `dev` (`git checkout -b feat/<topic>`).
 2. Keep Go and Svelte source files modular and concise (`<=200` lines per file).
 3. Run `go test -count=1 ./...`, `npm test`, and `npm run build` before opening a pull request.
+
+## License
+
+Copyright 2026 Jimit Chavda. Licensed under the [Apache License, Version 2.0](LICENSE).
